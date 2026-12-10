@@ -278,11 +278,39 @@ void test_index() {
     }
 }
 
+// wide_to_utf32 must agree with the two-step conversion through UTF-8, including errors.
+template <class C>
+void test_wide_to_utf32_units() {
+    const char32_t pool[] = {0x41, 0, 0x7F, 0x800, 0xD7FF, 0xD800, 0xDBFF, 0xDC00, 0xDFFF, 0xE000, 0xFFFF,
+                             0x10000, 0x10FFFF, 0x110000};
+    std::mt19937 rng(7);
+    for (int round = 0; round < 20000; ++round) {
+        std::basic_string<C> in;
+        for (int k = static_cast<int>(rng() % 7); k > 0; --k) in.push_back(static_cast<C>(pool[rng() % std::size(pool)]));
+        for (const Policy policy : {Policy::Strict, Policy::Replace}) {
+            std::string utf8;
+            std::u32string want = U"keep", got = U"keep";
+            const Result a = wide_to_utf8<C>(in, utf8, policy);
+            if (a.ok) CHECK(utf8_to_wide<char32_t>(utf8, want, policy).ok);
+            const Result b = wide_to_utf32<C>(in, got, policy);
+            CHECK(a.ok == b.ok && a.error_pos == b.error_pos && a.replaced == b.replaced);
+            CHECK(got == want);
+        }
+    }
+}
+
+void test_wide_to_utf32() {
+    test_wide_to_utf32_units<char16_t>();
+    test_wide_to_utf32_units<char32_t>();
+    test_wide_to_utf32_units<wchar_t>();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     test_handwritten();
     test_index();
+    test_wide_to_utf32();
     if (argc > 1) test_vectors(argv[1]);
     else std::cerr << "note: no vector directory given, oracle tests skipped\n";
     return TEST_SUMMARY("unicode_test");

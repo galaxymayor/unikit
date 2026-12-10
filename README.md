@@ -6,7 +6,7 @@
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(unikit GIT_REPOSITORY <repo> GIT_TAG v0.1.0)
+FetchContent_Declare(unikit GIT_REPOSITORY <repo> GIT_TAG v0.2.0)
 FetchContent_MakeAvailable(unikit)
 target_link_libraries(app PRIVATE unikit::unikit)
 ```
@@ -27,6 +27,7 @@ const unikit::Result r = unikit::utf8_to_wide<char16_t>(utf8, out);  // 不丟�
 |---|---|
 | `to_wide`、`to_utf8` | `std::wstring` 的便利包裝；`Strict`（預設）失敗時丟 `EncodingError` |
 | `utf8_to_wide<C>`、`wide_to_utf8<C>` | `C` 為 `char16_t`、`char32_t`、`wchar_t`；回傳 `Result{ok, error_pos, replaced}` |
+| `wide_to_utf32<C>` | 寬字串直接轉成 `std::u32string`，不經過 UTF-8；行為與上列轉換相同 |
 | `validate_utf8`、`is_valid_utf8`、`validate_wide<C>` | 驗證；回傳第一個非法位置或 `npos` |
 | `count_code_points<C>`、`count_code_points_utf8` | 計算 code point 數 |
 | `strip_utf8_bom` | 去掉開頭的 UTF-8 BOM |

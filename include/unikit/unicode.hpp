@@ -348,6 +348,48 @@ Result wide_to_utf8(std::basic_string_view<C> in, std::string& out, Policy polic
     return r;
 }
 
+// Wide -> UTF-32, appended to out (out is untouched on a Strict failure).  No UTF-8 intermediate.
+// Units below the surrogate range are handled inline.
+// Time: O(n), n = units (two passes).  Space: O(code points) allocated once.
+template <WideUnit C>
+Result wide_to_utf32(std::basic_string_view<C> in, std::u32string& out, Policy policy = Policy::Strict) {
+    Result r;
+    const std::size_t n = in.size();
+    // pass 1: output size, first error, replacement count
+    std::size_t total = 0;
+    for (std::size_t i = 0; i < n; ++total) {
+        if (unit_value(in[i]) < 0xD800) {
+            ++i;
+            continue;
+        }
+        const std::size_t start = i;
+        if (detail::decode_wide_one<C>(in, i) == detail::kBad) {
+            if (policy == Policy::Strict) {
+                r.ok = false;
+                r.error_pos = start;
+                return r;  // out untouched
+            }
+            ++r.replaced;
+        }
+    }
+    const std::size_t base = out.size();
+    out.resize_and_overwrite(base + total, [&](char32_t* buf, std::size_t) noexcept {
+        char32_t* p = buf + base;
+        for (std::size_t i = 0; i < n;) {
+            const char32_t u = unit_value(in[i]);
+            if (u < 0xD800) {
+                *p++ = u;
+                ++i;
+                continue;
+            }
+            const char32_t c = detail::decode_wide_one<C>(in, i);
+            *p++ = c == detail::kBad ? kReplacementChar : c;  // Strict errors were rejected in pass 1
+        }
+        return base + total;
+    });
+    return r;
+}
+
 // Convenience wrappers on the platform wide type.  Strict failures throw EncodingError.
 // to_wide: UTF-8 -> std::wstring.  Time: O(n).  Space: O(n).
 inline std::wstring to_wide(std::string_view in, Policy policy = Policy::Strict) {
