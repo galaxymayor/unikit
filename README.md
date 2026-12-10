@@ -6,10 +6,17 @@
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(unikit GIT_REPOSITORY <repo> GIT_TAG v0.2.0)
+FetchContent_Declare(
+    unikit
+    GIT_REPOSITORY <repo>
+    GIT_TAG <full-40-character-commit-sha>
+)
 FetchContent_MakeAvailable(unikit)
 target_link_libraries(app PRIVATE unikit::unikit)
 ```
+
+使用完整 commit hash 而不是可移動的 tag，以固定相依版本。發佈時應將
+`<full-40-character-commit-sha>` 換成實際的完整 SHA。
 
 ```cpp
 #include "unikit/unicode.hpp"
@@ -38,7 +45,7 @@ const unikit::Result r = unikit::utf8_to_wide<char16_t>(utf8, out);  // 不丟�
 - 轉換一律**附加**到輸出字串；`Strict` 失敗時輸出還原為原長度。
 - 非法序列依 WHATWG／CPython 的「maximal subpart」規則：每個最長非法前綴換成一個 U+FFFD。個數與 Windows `MultiByteToWideChar` 不同（例如 `ED A0 80`：這裡 3 個，Windows 2 個）。
 - 孤立代理字元視為非法；`CodePointIndex` 中計為一個 code point。
-- `sizeof(wchar_t) == 2` 視為 UTF-16，`== 4` 視為 UTF-32。4 位元組 `wchar_t` 尚未在實機（Linux）驗證，目前只以 `char32_t` 測過。
+- `sizeof(wchar_t) == 2` 視為 UTF-16，`== 4` 視為 UTF-32；其他大小會在編譯期失敗。
 - 各函式的時間與空間複雜度寫在標頭註解。
 
 ## 測試

@@ -1,12 +1,15 @@
 #include "unikit/unicode.hpp"
 
+#include <charconv>
 #include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <random>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "check.hpp"
@@ -16,11 +19,37 @@ using namespace std::string_view_literals;
 
 namespace {
 
+std::string_view trim(std::string_view value) {
+    while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.remove_prefix(1);
+    while (!value.empty() && (value.back() == ' ' || value.back() == '\t')) value.remove_suffix(1);
+    return value;
+}
+
+std::uint8_t parse_hex_byte(std::string_view h, std::size_t pos) {
+    if (pos + 2 > h.size()) throw std::runtime_error("truncated hexadecimal byte");
+    unsigned int value = 0;
+    const auto [ptr, ec] = std::from_chars(h.data() + pos, h.data() + pos + 2, value, 16);
+    if (ec != std::errc{} || ptr != h.data() + pos + 2 || value > 0xFF)
+        throw std::runtime_error("invalid hexadecimal byte");
+    return static_cast<std::uint8_t>(value);
+}
+
 std::string unhex(const std::string& h) {
     std::string out;
     if (h == "-") return out;
-    for (std::size_t i = 0; i + 1 < h.size(); i += 2) out.push_back(static_cast<char>(std::stoi(h.substr(i, 2), nullptr, 16)));
+    if (h.size() % 2 != 0) throw std::runtime_error("odd-length hexadecimal field");
+    out.reserve(h.size() / 2);
+    for (std::size_t i = 0; i < h.size(); i += 2) out.push_back(static_cast<char>(parse_hex_byte(h, i)));
     return out;
+}
+
+long long parse_integer(std::string_view value) {
+    value = trim(value);
+    long long result = 0;
+    const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), result);
+    if (ec != std::errc{} || ptr != value.data() + value.size())
+        throw std::runtime_error("invalid integer field");
+    return result;
 }
 
 template <class C>
@@ -44,31 +73,34 @@ std::string le_from_units(const std::basic_string<C>& u) {
     return out;
 }
 
-std::vector<std::vector<std::string>> read_rows(const std::string& path) {
+std::vector<std::vector<std::string>> read_rows(const std::string& path, std::size_t column_count) {
     std::ifstream f(path);
     std::vector<std::vector<std::string>> rows;
     std::string line;
-    if (!f) {
-        std::cerr << "cannot open " << path << "\n";
-        ++unikit_test::failures();
-        return rows;
-    }
+    if (!f) throw std::runtime_error("cannot open " + path);
+    std::size_t line_number = 0;
     while (std::getline(f, line)) {
+        ++line_number;
         std::vector<std::string> cols;
         std::stringstream ss(line);
         std::string c;
         while (std::getline(ss, c, '\t')) cols.push_back(c);
+        if (cols.size() != column_count)
+            throw std::runtime_error(path + ":" + std::to_string(line_number) + ": expected " +
+                                     std::to_string(column_count) + " columns, got " +
+                                     std::to_string(cols.size()));
         rows.push_back(std::move(cols));
     }
+    if (f.bad()) throw std::runtime_error("failed while reading " + path);
     return rows;
 }
 
 void test_vectors(const std::string& dir) {
     // UTF-8 -> UTF-16 / UTF-32 (oracle: CPython)
-    for (const auto& r : read_rows(dir + "/utf8_vectors.txt")) {
+    for (const auto& r : read_rows(dir + "/utf8_vectors.txt", 4)) {
         const std::string in = unhex(r[0]);
         const std::string want16 = unhex(r[1]), want32 = unhex(r[2]);
-        const long long err = std::stoll(r[3]);
+        const long long err = parse_integer(r[3]);
 
         std::u16string o16;
         const Result r16 = utf8_to_wide<char16_t>(in, o16, Policy::Replace);
@@ -107,10 +139,10 @@ void test_vectors(const std::string& dir) {
         if (err < 0) CHECK(back == in);
     }
     // UTF-16 -> UTF-8
-    for (const auto& r : read_rows(dir + "/utf16_vectors.txt")) {
+    for (const auto& r : read_rows(dir + "/utf16_vectors.txt", 3)) {
         const std::u16string in = units_from_le<char16_t>(unhex(r[0]));
         const std::string want = unhex(r[1]);
-        const long long err = std::stoll(r[2]);
+        const long long err = parse_integer(r[2]);
         std::string out;
         CHECK(wide_to_utf8<char16_t>(in, out, Policy::Replace).ok);
         CHECK(out == want);
@@ -127,10 +159,10 @@ void test_vectors(const std::string& dir) {
         CHECK(validate_wide<char16_t>(in) == (err < 0 ? npos : static_cast<std::size_t>(err)));
     }
     // UTF-32 -> UTF-8
-    for (const auto& r : read_rows(dir + "/utf32_vectors.txt")) {
+    for (const auto& r : read_rows(dir + "/utf32_vectors.txt", 3)) {
         const std::u32string in = units_from_le<char32_t>(unhex(r[0]));
         const std::string want = unhex(r[1]);
-        const long long err = std::stoll(r[2]);
+        const long long err = parse_integer(r[2]);
         std::string out;
         CHECK(wide_to_utf8<char32_t>(in, out, Policy::Replace).ok);
         CHECK(out == want);
@@ -308,10 +340,15 @@ void test_wide_to_utf32() {
 }  // namespace
 
 int main(int argc, char** argv) {
-    test_handwritten();
-    test_index();
-    test_wide_to_utf32();
-    if (argc > 1) test_vectors(argv[1]);
-    else std::cerr << "note: no vector directory given, oracle tests skipped\n";
+    try {
+        test_handwritten();
+        test_index();
+        test_wide_to_utf32();
+        if (argc > 1) test_vectors(argv[1]);
+        else std::cerr << "note: no vector directory given, oracle tests skipped\n";
+    } catch (const std::exception& e) {
+        std::cerr << "test setup error: " << e.what() << "\n";
+        ++unikit_test::failures();
+    }
     return TEST_SUMMARY("unicode_test");
 }

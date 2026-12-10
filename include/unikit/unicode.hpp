@@ -30,6 +30,9 @@
 // conversions (output buffer, one allocation) and CodePointIndex (O(pairs) memory).
 namespace unikit {
 
+static_assert(sizeof(wchar_t) == 2 || sizeof(wchar_t) == 4,
+              "unikit requires wchar_t to be either UTF-16 or UTF-32");
+
 // Replacement character U+FFFD / largest code point / "not found" index / whether wchar_t is UTF-16.  Time: O(1).
 inline constexpr char32_t kReplacementChar = 0xFFFD;
 inline constexpr char32_t kMaxCodePoint = 0x10FFFF;
@@ -223,9 +226,8 @@ constexpr std::string_view strip_utf8_bom(std::string_view s) noexcept {
 // ---------------------------------------------------------------------------------------------------------
 
 // Implementation notes: both directions use std::string::resize_and_overwrite so the
-// output is written through a raw pointer, and ASCII runs are moved 8 bytes at a time.  utf8_to_wide sizes the
-// buffer with the input byte count (an upper bound: every byte yields at most one unit), wide_to_utf8 runs a
-// cheap counting pass first so the result is allocated exactly once.
+// output is written through a raw pointer, and ASCII runs are moved 8 bytes at a time.  utf8_to_wide and
+// wide_to_utf8 / wide_to_utf32 run a counting pass first so the result is allocated exactly once.
 
 // UTF-8 -> wide, appended to out.  Time: O(n), n = bytes.  Space: O(n) output (amortized by the append).
 template <WideUnit C>
@@ -233,7 +235,28 @@ Result utf8_to_wide(std::string_view in, std::basic_string<C>& out, Policy polic
     Result r;
     const std::size_t base = out.size();
     const bool strict = (policy == Policy::Strict);
-    out.resize_and_overwrite(base + in.size(), [&](C* buf, std::size_t) -> std::size_t {
+    std::size_t total = 0;
+    for (std::size_t i = 0; i < in.size();) {
+        if (static_cast<unsigned char>(in[i]) < 0x80) {
+            ++total;
+            ++i;
+            continue;
+        }
+        const std::size_t start = i;
+        const char32_t cp = detail::decode_utf8_one(in, i);
+        if (cp == detail::kBad) {
+            if (strict) {
+                r.ok = false;
+                r.error_pos = start;
+                return r;
+            }
+            ++r.replaced;
+            ++total;
+        } else {
+            total += sizeof(C) == 4 || cp < 0x10000 ? 1 : 2;
+        }
+    }
+    out.resize_and_overwrite(base + total, [&](C* buf, std::size_t) -> std::size_t {
         C* p = buf + base;
         const char* d = in.data();
         const std::size_t n = in.size();
@@ -263,7 +286,6 @@ Result utf8_to_wide(std::string_view in, std::basic_string<C>& out, Policy polic
                     return base;  // restore the original size
                 }
                 *p++ = static_cast<C>(kReplacementChar);
-                ++r.replaced;
             } else if (sizeof(C) == 4 || cp < 0x10000) {
                 *p++ = static_cast<C>(cp);
             } else {
@@ -385,7 +407,7 @@ Result wide_to_utf32(std::basic_string_view<C> in, std::u32string& out, Policy p
             const char32_t c = detail::decode_wide_one<C>(in, i);
             *p++ = c == detail::kBad ? kReplacementChar : c;  // Strict errors were rejected in pass 1
         }
-        return base + total;
+        return static_cast<std::size_t>(p - buf);
     });
     return r;
 }
@@ -458,7 +480,7 @@ public:
         std::size_t lo = 0, hi = high_.size();
         while (lo < hi) {  // first pair whose cp position (high - j) is >= cp; positions are strictly increasing
             const std::size_t mid = lo + (hi - lo) / 2;
-            if (high_.at(mid) - mid < cp) lo = mid + 1;
+            if (high_[mid] - mid < cp) lo = mid + 1;
             else hi = mid;
         }
         return cp + lo;

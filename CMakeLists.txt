@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.26)
-project(unikit VERSION 0.2.0 LANGUAGES CXX)
+project(unikit VERSION 0.2.1 LANGUAGES CXX)
 
 # Header-only UTF-8 / UTF-16 / UTF-32 library; consumers link unikit::unikit.
 add_library(unikit INTERFACE)
