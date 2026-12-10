@@ -1,0 +1,8 @@
+.vscode
+build
+build-*
+*.exe
+*.o
+*.dll
+*.so
+SETUP.md
