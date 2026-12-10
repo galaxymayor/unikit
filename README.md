@@ -9,7 +9,7 @@ include(FetchContent)
 FetchContent_Declare(
     unikit
     GIT_REPOSITORY <repo>
-    GIT_TAG 81c2cd62ae8dc41d83bd8849592f07980ed933a1  # v0.2.1
+    GIT_TAG cf72161aea25b0ee79fe9d144ccb9012ef5a07df  # v0.2.2
 )
 FetchContent_MakeAvailable(unikit)
 target_link_libraries(app PRIVATE unikit::unikit)
