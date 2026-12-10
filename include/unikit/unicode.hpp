@@ -238,8 +238,17 @@ Result utf8_to_wide(std::string_view in, std::basic_string<C>& out, Policy polic
     std::size_t total = 0;
     for (std::size_t i = 0; i < in.size();) {
         if (static_cast<unsigned char>(in[i]) < 0x80) {
-            ++total;
-            ++i;
+            while (i + 8 <= in.size()) {  // ASCII run, one unit per byte
+                std::uint64_t w;
+                std::memcpy(&w, in.data() + i, 8);
+                if (w & 0x8080808080808080ull) break;
+                total += 8;
+                i += 8;
+            }
+            while (i < in.size() && static_cast<unsigned char>(in[i]) < 0x80) {
+                ++total;
+                ++i;
+            }
             continue;
         }
         const std::size_t start = i;
