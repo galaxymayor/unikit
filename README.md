@@ -9,14 +9,13 @@ include(FetchContent)
 FetchContent_Declare(
     unikit
     GIT_REPOSITORY <repo>
-    GIT_TAG <full-40-character-commit-sha>
+    GIT_TAG 81c2cd62ae8dc41d83bd8849592f07980ed933a1  # v0.2.1
 )
 FetchContent_MakeAvailable(unikit)
 target_link_libraries(app PRIVATE unikit::unikit)
 ```
 
-使用完整 commit hash 而不是可移動的 tag，以固定相依版本。發佈時應將
-`<full-40-character-commit-sha>` 換成實際的完整 SHA。
+使用完整 commit hash 而不是可移動的 tag，以固定相依版本。
 
 ```cpp
 #include "unikit/unicode.hpp"
